@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="robots" content="noindex, nofollow, noarchive">
+    <meta name="theme-color" content="#0b1424">
+    <meta name="format-detection" content="telephone=no">
+    <title>Essai</title>
+    <link rel="icon" href="data:,">
+    <!--
+      Page d'accueil de l'essai web (lot « Essai web », Docs/PLAN_ESSAI_WEB.md).
+      Ce n'est pas du code du jeu : seulement la page qui le charge.
+      - Téléphone en portrait : le jeu occupe tout l'écran.
+      - Écran large (ordinateur, tablette couchée) : une colonne portrait au milieu.
+      - Téléphone couché : message « Tourne ton téléphone ».
+      - Barre de chargement et numéro de version en petit.
+      - Page cachée des moteurs de recherche (balise robots), aucun nom de jeu.
+      Attention : aucune ligne ne doit commencer par le signe dièse (Unity le lit
+      comme une instruction) ; d'où les classes CSS plutôt que les identifiants.
+    -->
+    <style>
+      html, body {
+        margin: 0; padding: 0; width: 100%; height: 100%;
+        overflow: hidden; background: #0b1424; color: #f3e6c4;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        overscroll-behavior: none; touch-action: none;
+        -webkit-user-select: none; user-select: none;
+        -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+      }
+      .cadre {
+        position: fixed; top: 0; bottom: 0; left: 50%;
+        transform: translateX(-50%); width: 100%;
+        background: #0b1424;
+      }
+      @media (min-aspect-ratio: 3/4) {
+        .cadre { width: calc(100vh * 9 / 16); box-shadow: 0 0 40px rgba(0, 0, 0, 0.6); }
+      }
+      .jeu { display: block; width: 100%; height: 100%; background: #0b1424; touch-action: none; outline: none; }
+      .chargement {
+        position: absolute; inset: 0; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 18px; padding: 0 12%;
+        text-align: center; background: #0b1424;
+      }
+      .chargement-texte { font-size: 18px; letter-spacing: 0.04em; }
+      .barre { width: 100%; max-width: 320px; height: 10px; border-radius: 5px; background: #1d2b45; overflow: hidden; }
+      .barre-pleine { width: 0%; height: 100%; background: #d9a441; transition: width 0.2s; }
+      .conseil { font-size: 13px; opacity: 0.7; line-height: 1.5; }
+      .erreur { display: none; font-size: 15px; line-height: 1.5; color: #f3c4b8; }
+      .version {
+        position: absolute; bottom: 4px; right: 8px; font-size: 10px;
+        opacity: 0.45; pointer-events: none; direction: ltr;
+      }
+      .tourne {
+        display: none; position: fixed; inset: 0; z-index: 10;
+        flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+        background: #0b1424; text-align: center; padding: 0 10%; font-size: 18px;
+      }
+      @media (orientation: landscape) and (pointer: coarse) and (max-height: 540px) {
+        .tourne { display: flex; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="cadre">
+      <canvas class="jeu" id="unity-canvas" tabindex="-1"></canvas>
+      <div class="chargement">
+        <div class="chargement-texte" data-texte="chargement"></div>
+        <div class="barre"><div class="barre-pleine"></div></div>
+        <div class="conseil" data-texte="conseil"></div>
+        <div class="erreur" data-texte="erreur"></div>
+      </div>
+      <div class="version">v0.1.0 · 2026-11-22</div>
+    </div>
+    <div class="tourne">
+      <svg width="72" height="72" viewBox="0 0 72 72" fill="none" stroke="#d9a441" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="24" y="8" width="24" height="44" rx="4"></rect>
+        <line x1="33" y1="46" x2="39" y2="46"></line>
+        <path d="M14 40 A22 22 0 0 0 30 62"></path>
+        <polyline points="24,62 30,62 30,56"></polyline>
+      </svg>
+      <div data-texte="tourne"></div>
+    </div>
+    <script>
+      // Langue de la page : même règle que le jeu (français, arabe, sinon anglais)
+      var TEXTES = {
+        fr: {
+          chargement: "Chargement…",
+          conseil: "Le premier chargement peut prendre une minute. Wi-Fi conseillé.",
+          erreur: "Le jeu n'a pas pu démarrer sur ce navigateur. Essaie avec Chrome ou Safari à jour, puis recharge la page.",
+          tourne: "Tourne ton téléphone pour jouer."
+        },
+        en: {
+          chargement: "Loading…",
+          conseil: "The first load can take a minute. Wi-Fi recommended.",
+          erreur: "The game could not start in this browser. Try an up-to-date Chrome or Safari, then reload the page.",
+          tourne: "Turn your phone upright to play."
+        },
+        ar: {
+          chargement: "جارٍ التحميل…",
+          conseil: "قد يستغرق التحميل الأول دقيقة. يُنصح باستخدام Wi-Fi.",
+          erreur: "تعذّر تشغيل اللعبة في هذا المتصفح. يُرجى تجربة Chrome أو Safari بإصدار حديث، ثم إعادة تحميل الصفحة.",
+          tourne: "يُرجى تدوير الهاتف إلى الوضع العمودي للعب."
+        }
+      };
+      var langue = (navigator.language || "en").toLowerCase().slice(0, 2);
+      if (!TEXTES[langue]) langue = "en";
+      document.documentElement.lang = langue;
+      document.documentElement.dir = langue === "ar" ? "rtl" : "ltr";
+      var elements = document.querySelectorAll("[data-texte]");
+      for (var i = 0; i < elements.length; i++)
+        elements[i].textContent = TEXTES[langue][elements[i].getAttribute("data-texte")];
+
+      // Pas de défilement, de zoom ni de menu au doigt : tous les gestes vont au jeu
+      document.addEventListener("touchmove", function (e) { e.preventDefault(); }, { passive: false });
+      document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
+      document.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+      var canvas = document.querySelector(".jeu");
+      var chargement = document.querySelector(".chargement");
+      var barre = document.querySelector(".barre-pleine");
+
+      function afficherErreur(detail) {
+        document.querySelector(".barre").style.display = "none";
+        document.querySelector(".conseil").style.display = "none";
+        document.querySelector(".chargement-texte").style.display = "none";
+        document.querySelector(".erreur").style.display = "block";
+        chargement.style.display = "flex";
+        if (detail) console.error(detail);
+      }
+
+      // Messages de Unity : seules les erreurs sont montrées au joueur
+      function bandeauUnity(message, type) {
+        if (type === "error") afficherErreur(message);
+        else console.warn(message);
+      }
+
+      var buildUrl = "Build";
+      var config = {
+        arguments: [],
+        dataUrl: buildUrl + "/ce5f0bdba6ccf1701d8788874a5362f6.data.unityweb",
+        frameworkUrl: buildUrl + "/7a73b8a7674d91c841007d9684d9365d.framework.js.unityweb",
+        codeUrl: buildUrl + "/fd05f3685601fedde2ec9a419016b765.wasm.unityweb",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "DefaultCompany",
+        productName: "RuneBrawl",
+        productVersion: "0.1.0",
+        showBanner: bandeauUnity,
+        // Netteté limitée à 2 pixels par point : au-delà, le téléphone chauffe pour rien
+        devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2)
+      };
+
+      var script = document.createElement("script");
+      script.src = buildUrl + "/788cafe8bac22f45ef27b353ceda586b.loader.js";
+      script.onload = function () {
+        createUnityInstance(canvas, config, function (progres) {
+          barre.style.width = Math.round(100 * progres) + "%";
+        }).then(function () {
+          chargement.style.display = "none";
+        }).catch(function (message) {
+          afficherErreur(message);
+        });
+      };
+      script.onerror = function () { afficherErreur("Chargeur introuvable"); };
+      document.body.appendChild(script);
+    </script>
+  </body>
+</html>
